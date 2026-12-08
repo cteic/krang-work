@@ -2,7 +2,7 @@
   "name": "krang-work",
   "version": "0.1.0",
   "description": "A local issue tracker in Markdown files, built for coding agents: an MCP server, thought capture, and rules that keep approval with a person.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "bin": {
