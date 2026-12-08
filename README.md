@@ -151,4 +151,4 @@ Not tested: Windows and any remote transport.
 
 ## Licence
 
-AGPL-3.0-only. See `LICENSE`.
+MIT. See `LICENSE`.
