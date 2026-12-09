@@ -1,4 +1,5 @@
 {
+  "extends": "@cteic/tsconfig/base.json",
   "compilerOptions": {
     "target": "es2023",
     "lib": ["es2023"],
@@ -8,6 +9,7 @@
     "strict": true,
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": false,
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "erasableSyntaxOnly": true,
