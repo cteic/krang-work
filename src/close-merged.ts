@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync } from 'node:child_process';
 
-import { asRecord, stringField } from "./json-record.ts";
-import type { WorkStore } from "./work-store.ts";
+import { asRecord, stringField } from './json-record.ts';
+import type { WorkStore } from './work-store.ts';
 
 // "Closes WORK-123" in a merged pull request closes the issue file. A hosted
 // tracker does this from a webhook; here it is a command the owner runs, which
@@ -10,7 +10,7 @@ import type { WorkStore } from "./work-store.ts";
 // Marking done is the owner's act, so this lives behind the CLI only, and it
 // prints what it would do unless told to apply.
 
-const MAGIC = "close[sd]?|fix(?:e[sd])?|resolve[sd]?|complete[sd]?|implement(?:s|ed)?";
+const MAGIC = 'close[sd]?|fix(?:e[sd])?|resolve[sd]?|complete[sd]?|implement(?:s|ed)?';
 
 // The ids a piece of text closes: a magic word, then one or more ids joined by
 // commas or "and". "Refs WORK-9" and a bare "WORK-9" close nothing.
@@ -18,11 +18,11 @@ export function closingIds(text: string, prefix: string): string[] {
   const id = `${prefix}-[1-9][0-9]*`;
   const pattern = new RegExp(
     `\\b(?:${MAGIC})\\b:?\\s+((?:${id})(?:(?:\\s*,\\s*|\\s+and\\s+)(?:${id}))*)`,
-    "gi",
+    'gi'
   );
   const found = new Set<string>();
   for (const match of text.matchAll(pattern)) {
-    for (const one of match[1].matchAll(new RegExp(id, "gi"))) found.add(one[0].toUpperCase());
+    for (const one of match[1].matchAll(new RegExp(id, 'gi'))) found.add(one[0].toUpperCase());
   }
   return [...found];
 }
@@ -40,13 +40,13 @@ export function parsePulls(json: string): MergedPull[] {
   const pulls: MergedPull[] = [];
   for (const item of parsed) {
     const record = asRecord(item);
-    const number = record?.get("number");
-    if (record === null || typeof number !== "number") continue;
+    const number = record?.get('number');
+    if (record === null || typeof number !== 'number') continue;
     pulls.push({
       number,
-      title: stringField(record, "title") ?? "",
-      body: stringField(record, "body") ?? "",
-      url: stringField(record, "url") ?? "",
+      title: stringField(record, 'title') ?? '',
+      body: stringField(record, 'body') ?? '',
+      url: stringField(record, 'url') ?? '',
     });
   }
   return pulls;
@@ -57,20 +57,20 @@ export function mergedPulls(repo: string, limit: number): MergedPull[] {
     throw new Error(`"${repo}" is not an owner/name repository`);
   }
   const json = execFileSync(
-    "gh",
+    'gh',
     [
-      "pr",
-      "list",
-      "--repo",
+      'pr',
+      'list',
+      '--repo',
       repo,
-      "--state",
-      "merged",
-      "--limit",
+      '--state',
+      'merged',
+      '--limit',
       String(limit),
-      "--json",
-      "number,title,body,url",
+      '--json',
+      'number,title,body,url',
     ],
-    { encoding: "utf8" },
+    { encoding: 'utf8' }
   );
   return parsePulls(json);
 }
@@ -78,7 +78,7 @@ export function mergedPulls(repo: string, limit: number): MergedPull[] {
 export interface Closure {
   id: string;
   pull: MergedPull;
-  outcome: "would close" | "closed" | "already closed" | "no such issue";
+  outcome: 'would close' | 'closed' | 'already closed' | 'no such issue';
 }
 
 export function closeFromPulls(
@@ -86,7 +86,7 @@ export function closeFromPulls(
   prefix: string,
   pulls: MergedPull[],
   owner: string,
-  apply: boolean,
+  apply: boolean
 ): Closure[] {
   const closures: Closure[] = [];
   const seen = new Set<string>();
@@ -98,15 +98,15 @@ export function closeFromPulls(
       try {
         status = store.get(id).status;
       } catch {
-        closures.push({ id, pull, outcome: "no such issue" });
+        closures.push({ id, pull, outcome: 'no such issue' });
         continue;
       }
-      if (status === "done" || status === "cancelled") {
-        closures.push({ id, pull, outcome: "already closed" });
+      if (status === 'done' || status === 'cancelled') {
+        closures.push({ id, pull, outcome: 'already closed' });
         continue;
       }
       if (apply) store.closeByOwner(id, owner, `Closed by merged pull request ${pull.url}`);
-      closures.push({ id, pull, outcome: apply ? "closed" : "would close" });
+      closures.push({ id, pull, outcome: apply ? 'closed' : 'would close' });
     }
   }
   return closures;
@@ -132,7 +132,7 @@ export interface LinkedPull {
 export function linkedPulls(store: WorkStore, owners: string[]): LinkedPull[] {
   const found: LinkedPull[] = [];
   for (const issue of store.all()) {
-    if (issue.status === "done" || issue.status === "cancelled") continue;
+    if (issue.status === 'done' || issue.status === 'cancelled') continue;
     for (const link of issue.links) {
       const match = PULL_URL.exec(link);
       if (match === null || !owners.includes(match[1].toLowerCase())) continue;
@@ -142,41 +142,41 @@ export function linkedPulls(store: WorkStore, owners: string[]): LinkedPull[] {
   return found;
 }
 
-export type PullState = "merged" | "open" | "closed" | "unknown";
+export type PullState = 'merged' | 'open' | 'closed' | 'unknown';
 
 // Reads one answer from `gh`. Kept apart from the decision so the decision can
 // be tested without a network.
 export function finishedState(kind: string, state: string, reason: string): PullState {
   const value = state.toLowerCase();
-  if (kind === "pull") {
-    return value === "merged" || value === "open" || value === "closed" ? value : "unknown";
+  if (kind === 'pull') {
+    return value === 'merged' || value === 'open' || value === 'closed' ? value : 'unknown';
   }
-  if (value === "open") return "open";
-  if (value !== "closed") return "unknown";
+  if (value === 'open') return 'open';
+  if (value !== 'closed') return 'unknown';
   // Closed as "not planned" or as a duplicate is not finished work.
-  return reason.toLowerCase() === "completed" ? "merged" : "closed";
+  return reason.toLowerCase() === 'completed' ? 'merged' : 'closed';
 }
 
 export function pullState(url: string): PullState {
   const match = PULL_URL.exec(url);
-  if (match === null) return "unknown";
-  const pull = match[3] === "pull";
+  if (match === null) return 'unknown';
+  const pull = match[3] === 'pull';
   try {
     const json = execFileSync(
-      "gh",
+      'gh',
       pull
-        ? ["pr", "view", url, "--json", "state"]
-        : ["issue", "view", url, "--json", "state,stateReason"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+        ? ['pr', 'view', url, '--json', 'state']
+        : ['issue', 'view', url, '--json', 'state,stateReason'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
     );
     const record = asRecord(JSON.parse(json)) ?? new Map<string, unknown>();
     return finishedState(
       match[3],
-      stringField(record, "state") ?? "",
-      stringField(record, "stateReason") ?? "",
+      stringField(record, 'state') ?? '',
+      stringField(record, 'stateReason') ?? ''
     );
   } catch {
-    return "unknown";
+    return 'unknown';
   }
 }
 
@@ -201,11 +201,11 @@ export function candidates(links: LinkedPull[], state: (url: string) => PullStat
       merged: [],
       unmerged: [],
     };
-    if (known === "merged") entry.merged.push(link.url);
+    if (known === 'merged') entry.merged.push(link.url);
     else entry.unmerged.push(link.url);
     byIssue.set(link.id, entry);
   }
   return [...byIssue.values()].filter(
-    (entry) => entry.merged.length > 0 && entry.unmerged.length === 0,
+    (entry) => entry.merged.length > 0 && entry.unmerged.length === 0
   );
 }

@@ -1,1 +1,1 @@
-export { default } from "@cteic/prettier-config";
+export { default } from '@cteic/prettier-config';
