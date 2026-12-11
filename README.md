@@ -38,7 +38,7 @@ That last rule needs a sentence of explanation. The server can't tell what model
 ```markdown
 ---
 id: WORK-12
-title: "Add a --version flag"
+title: 'Add a --version flag'
 status: todo
 project: cli
 priority: high
@@ -46,7 +46,7 @@ sensitivity: normal
 approved: true
 blocked_by: []
 acceptance_criteria:
-  - "Running with --version prints the version and exits 0"
+  - 'Running with --version prints the version and exits 0'
 version: 3
 ---
 

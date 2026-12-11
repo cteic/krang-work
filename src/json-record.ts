@@ -9,7 +9,7 @@
 // conversion that needs no assertion of its own.
 
 export function asRecord(value: unknown): Map<string, unknown> | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   return new Map<string, unknown>(Object.entries(value));
 }
 
@@ -24,17 +24,17 @@ export function parseJsonRecord(text: string): Map<string, unknown> | null {
 /** A string field, or null when absent or any other type. */
 export function stringField(record: Map<string, unknown>, key: string): string | null {
   const value = record.get(key);
-  return typeof value === "string" ? value : null;
+  return typeof value === 'string' ? value : null;
 }
 
 export function numberField(record: Map<string, unknown>, key: string): number | null {
   const value = record.get(key);
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 export function booleanField(record: Map<string, unknown>, key: string): boolean | null {
   const value = record.get(key);
-  return typeof value === "boolean" ? value : null;
+  return typeof value === 'boolean' ? value : null;
 }
 
 export function stringArrayField(record: Map<string, unknown>, key: string): string[] | null {
@@ -42,7 +42,7 @@ export function stringArrayField(record: Map<string, unknown>, key: string): str
   if (!Array.isArray(value)) return null;
   const strings: string[] = [];
   for (const item of value) {
-    if (typeof item !== "string") return null;
+    if (typeof item !== 'string') return null;
     strings.push(item);
   }
   return strings;
@@ -50,7 +50,7 @@ export function stringArrayField(record: Map<string, unknown>, key: string): str
 
 export function recordField(
   record: Map<string, unknown>,
-  key: string,
+  key: string
 ): Map<string, unknown> | null {
   return asRecord(record.get(key));
 }
