@@ -1,0 +1,13 @@
+name: Commit check
+
+# The edited type runs the check again when the PR title changes.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  commit-check:
+    uses: cteic/foundry/.github/workflows/commit-check.yml@76c4a614c7d7ca9faf2ac96d3d0da9e4e72f2fc5
