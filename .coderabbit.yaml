@@ -1,0 +1,120 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-GB
+
+tone_instructions: >-
+  Be direct and concise. No praise, no preamble, no restating what the diff
+  does. Raise only real defects and concrete violations of the conventions
+  below. If a change is fine, say nothing.
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  # The author writes the PR description, so CodeRabbit adds nothing to it.
+  high_level_summary: false
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  poem: false
+  review_status: false
+  auto_review:
+    enabled: true
+    drafts: false
+    # One review per PR, when it opens or leaves draft. A follow-up push does
+    # not trigger another: comment `@coderabbitai review` to ask for one. This
+    # keeps the review quota for new PRs.
+    auto_incremental_review: false
+    # BEGIN repo-specific auto_review (keys under auto_review; a repo without this region gets the lines below)
+    # Every base branch, so a stacked PR (one feature branch on another)
+    # gets its review too, not only PRs into `dev` and `main`. A `hotfix/*`
+    # PR goes straight to `main` and production, the last place to skip one.
+    base_branches: ['.*']
+    # END repo-specific auto_review
+  path_filters:
+    - '!**/pnpm-lock.yaml'
+    - '!**/package-lock.json'
+    - '!**/dist/**'
+    - '!**/.next/**'
+    - '!**/.turbo/**'
+    - '!**/*.snap'
+    # BEGIN repo-specific path_filters (extra path_filters entries)
+    # END repo-specific path_filters
+  path_instructions:
+    - path: '**/*.{ts,tsx}'
+      instructions: >-
+        Flag: `enum` declarations (use const objects or unions); `as` casts,
+        `!` non-null assertions, and `any` (use runtime checks and type
+        guards); `type` used for a plain object shape where `interface` fits;
+        React component props not named `ComponentNameProps` or not
+        destructured in the signature; top-level functions or React components
+        written as arrow-function consts (arrow functions are for callbacks
+        only); `let` where `prefer-const` applies; nested ternaries;
+        non-kebab-case filenames.
+        Do not comment on pre-existing comments unless the diff changes them,
+        and do not suggest adding comments.
+    - path: '**/*.{tsx,jsx}'
+      instructions: >-
+        Apply the cteic React component architecture
+        (https://github.com/cteic/foundry/blob/dev/agents/react-components.md).
+        Flag: a component that fetches data or runs effects and also renders
+        more than a composition of child components (split it into a
+        container and presentational components); `useEffect`, data-library
+        hooks, router hooks, storage or analytics inside a presentational or
+        layout component; a layout component that takes domain data; logic
+        inline in JSX or a component body (ternary chains, thresholds, unit
+        maths, string building) instead of a unit-tested pure function in
+        `lib/` or a data package; inline `style={{ ... }}` object literals
+        beyond one computed value; a JSX return longer than about 40 lines
+        that should be named child components.
+    - path: '**/*.{ts,tsx,js,jsx,mjs,cjs,astro}'
+      instructions: >-
+        Treat any secret reaching the client bundle as a blocking defect.
+        Flag API keys, tokens, or service credentials read through
+        framework-public env vars (NEXT_PUBLIC_*, VITE_*, PUBLIC_*,
+        EXPO_PUBLIC_*) or inlined at build time. Secret-bearing calls belong
+        in a server route or proxy; the client calls same-origin.
+        Flag API-sourced or user-supplied values accepted with a cast instead
+        of a type guard, and any input validated only on the client.
+    - path: '**/*.{test,spec}.{ts,tsx}'
+      instructions: >-
+        Tests must assert observable behaviour, not implementation details.
+        Flag assertions on internal state, mock call counts standing in for
+        behaviour, and tests that would pass without the change under review.
+    - path: '**/*.{yml,yaml}'
+      instructions: >-
+        For CI workflows, flag actions pinned to a mutable tag rather than a
+        commit SHA, secrets echoed into logs or step outputs, and
+        `pull_request_target` used with a checkout of untrusted head code.
+    # BEGIN repo-specific path_instructions (extra path_instructions items)
+    # END repo-specific path_instructions
+  # Bots never commit to cteic branches: every commit is authored by a
+  # person. Each finishing touch below can push a commit or open a pull
+  # request, and each is on by default, so the base turns them all off.
+  # Reviews and inline suggestions are unaffected.
+  finishing_touches:
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+    simplify:
+      enabled: false
+    unit_tests:
+      enabled: false
+  # Off by default today. Set here so a change of default cannot approve a
+  # pull request without a person.
+  auto_approvals:
+    enabled: false
+  # BEGIN repo-specific reviews (extra keys under reviews, such as pre_merge_checks)
+  # END repo-specific reviews
+  tools:
+    gitleaks:
+      enabled: true
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  learnings:
+    scope: local
+  # BEGIN repo-specific knowledge_base (extra keys under knowledge_base, such as code_guidelines)
+  # END repo-specific knowledge_base
