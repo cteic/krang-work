@@ -9,10 +9,10 @@ importers:
   .:
     devDependencies:
       '@cteic/prettier-config':
-        specifier: ^1.1.1
+        specifier: 1.1.1
         version: 1.1.1(prettier@3.10.2)
       '@cteic/tsconfig':
-        specifier: ^1.0.2
+        specifier: 1.0.2
         version: 1.0.2(typescript@5.9.3)
       '@types/node':
         specifier: ^22.0.0

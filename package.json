@@ -19,8 +19,8 @@
     "demo": "./demo.sh"
   },
   "devDependencies": {
-    "@cteic/prettier-config": "^1.1.1",
-    "@cteic/tsconfig": "^1.0.2",
+    "@cteic/prettier-config": "1.1.1",
+    "@cteic/tsconfig": "1.0.2",
     "@types/node": "^22.0.0",
     "prettier": "3",
     "typescript": "^5.9.0"
