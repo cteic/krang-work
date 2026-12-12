@@ -1,0 +1,7 @@
+name: CodeRabbit config
+on:
+  pull_request:
+permissions: { contents: read }
+jobs:
+  coderabbit-config:
+    uses: cteic/foundry/.github/workflows/coderabbit-config.yml@aed091fbe4bc4255655665bb97e94132efa902da
