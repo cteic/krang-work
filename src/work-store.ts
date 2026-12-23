@@ -99,6 +99,7 @@ export interface Issue {
   approved_by: string | null;
   approved_at: string | null;
   claimed_by: string | null;
+  claimed_at: string | null;
   lease_expires_at: string | null;
   parent: string | null;
   blocks: string[];
@@ -344,7 +345,7 @@ export function requireTags(values: string[]): string[] {
 function escapeLogText(value: string): string {
   return value
     .split('\n')
-    .map((line) => (LOG_HEADER.test(line) || line === LOG_MARKER ? ` ${line}` : line))
+    .map((line) => (LOG_HEADER.test(line) || line.startsWith(LOG_MARKER) ? ` ${line}` : line))
     .join('\n');
 }
 
@@ -360,6 +361,7 @@ const ISSUE_KEYS = new Set([
   'approved_by',
   'approved_at',
   'claimed_by',
+  'claimed_at',
   'lease_expires_at',
   'parent',
   'blocks',
@@ -400,6 +402,7 @@ export function renderIssue(issue: Issue): string {
     ['approved_by', issue.approved_by],
     ['approved_at', issue.approved_at],
     ['claimed_by', issue.claimed_by],
+    ['claimed_at', issue.claimed_at],
     ['lease_expires_at', issue.lease_expires_at],
     ['parent', issue.parent],
     ['blocks', issue.blocks],
@@ -478,6 +481,7 @@ export function parseIssue(source: string, path: string): Issue {
     approved_by: text(fields, 'approved_by'),
     approved_at: text(fields, 'approved_at'),
     claimed_by: text(fields, 'claimed_by'),
+    claimed_at: text(fields, 'claimed_at'),
     lease_expires_at: text(fields, 'lease_expires_at'),
     parent: text(fields, 'parent'),
     blocks: list(fields, 'blocks'),
@@ -735,15 +739,24 @@ export class WorkStore {
       .map((name) => parseIssue(readFileSync(join(dir, name), 'utf8'), join('issues', name)));
   }
 
-  list(filter: ListFilter): Issue[] {
+  // A cloud reader's filters must not look inside a sensitive issue. If they
+  // did, the stubs that came back would say which text matched, and a caller
+  // could recover a title one character at a time. For a cloud reader a
+  // sensitive issue matches on id, project and status alone, and it sorts by
+  // id after the issues that reader may see, so its place says nothing about
+  // its priority.
+  list(filter: ListFilter, exposure: Exposure): Issue[] {
     if (!Number.isInteger(filter.limit) || filter.limit < 1 || filter.limit > MAX_LIST_LIMIT) {
       throw new WorkError('invalid_input', `limit must be 1 to ${MAX_LIST_LIMIT}`);
     }
     const query = filter.query === null ? null : filter.query.trim().toLowerCase();
+    const hidden = (issue: Issue) => exposure === 'cloud' && issue.sensitivity === 'sensitive';
     return this.all()
       .filter((issue) => filter.project === null || issue.project === filter.project)
       .filter((issue) => filter.status === null || issue.status === filter.status)
-      .filter((issue) => filter.label === null || issue.labels.includes(filter.label))
+      .filter(
+        (issue) => filter.label === null || (!hidden(issue) && issue.labels.includes(filter.label))
+      )
       .filter(
         (issue) => !filter.open_only || (issue.status !== 'done' && issue.status !== 'cancelled')
       )
@@ -751,9 +764,14 @@ export class WorkStore {
         (issue) =>
           query === null ||
           query === '' ||
-          `${issue.id} ${issue.title} ${issue.description}`.toLowerCase().includes(query)
+          (hidden(issue) ? issue.id : `${issue.id} ${issue.title} ${issue.description}`)
+            .toLowerCase()
+            .includes(query)
       )
-      .sort(byPriority)
+      .sort((a, b) => {
+        if (hidden(a) !== hidden(b)) return hidden(a) ? 1 : -1;
+        return hidden(a) ? issueNumber(a.id) - issueNumber(b.id) : byPriority(a, b);
+      })
       .slice(0, filter.limit);
   }
 
@@ -783,6 +801,7 @@ export class WorkStore {
         approved_by: null,
         approved_at: null,
         claimed_by: null,
+        claimed_at: null,
         lease_expires_at: null,
         parent: null,
         blocks: [],
@@ -978,10 +997,17 @@ export class WorkStore {
               'only the actor holding a live claim can send an issue to review'
             );
           }
-          if (!next.log.some((entry) => entry.kind === 'evidence')) {
+          const since = before.claimed_at;
+          const ownEvidence = next.log.some(
+            (entry) =>
+              entry.kind === 'evidence' &&
+              entry.actor === actor &&
+              (since === null || entry.at >= since)
+          );
+          if (!ownEvidence) {
             throw new WorkError(
               'invalid_transition',
-              'an issue needs at least one evidence entry before review'
+              'an issue needs at least one evidence entry from the claimant, added during this claim, before review'
             );
           }
         } else if (input.status === 'todo') {
@@ -993,6 +1019,7 @@ export class WorkStore {
             );
           }
           next.claimed_by = null;
+          next.claimed_at = null;
           next.lease_expires_at = null;
         } else if (!waiting) {
           throw new WorkError(
@@ -1058,6 +1085,7 @@ export class WorkStore {
         ...before,
         status: 'in_progress',
         claimed_by: actor,
+        claimed_at: renewing ? before.claimed_at : this.stamp(),
         lease_expires_at: new Date(this.now().getTime() + leaseSeconds * 1000).toISOString(),
       });
     });
@@ -1065,10 +1093,22 @@ export class WorkStore {
 
   // --- owner-only operations. The CLI calls these; the MCP server does not. ---
 
-  approve(id: string, ownerInput: string): Issue {
+  // The owner approves the text they read, so the call names the version it
+  // was read at. An edit between the reading and the approval moves the
+  // version on, and the approval is refused rather than carried over.
+  approve(id: string, ownerInput: string, expectedVersion: number): Issue {
     const owner = requireActor(ownerInput);
+    if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+      throw new WorkError('invalid_input', 'version must be a whole number, 1 or more');
+    }
     return this.locked(`${id}: approved by ${owner}`, () => {
       const before = this.read(id);
+      if (before.version !== expectedVersion) {
+        throw new WorkError(
+          'version_conflict',
+          `issue is at version ${before.version}, not ${expectedVersion}; read it again before approving`
+        );
+      }
       if (before.status !== 'backlog' && before.status !== 'todo') {
         throw new WorkError(
           'invalid_transition',
@@ -1114,6 +1154,7 @@ export class WorkStore {
         ...before,
         status: accept ? 'done' : 'todo',
         claimed_by: null,
+        claimed_at: null,
         lease_expires_at: null,
         log,
       });
@@ -1138,6 +1179,7 @@ export class WorkStore {
         ...before,
         status: 'done',
         claimed_by: null,
+        claimed_at: null,
         lease_expires_at: null,
         log,
       });
@@ -1157,6 +1199,7 @@ export class WorkStore {
         next.status = patch.status;
         if (patch.status !== 'in_progress' && patch.status !== 'in_review') {
           next.claimed_by = null;
+          next.claimed_at = null;
           next.lease_expires_at = null;
         }
       }

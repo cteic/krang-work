@@ -236,6 +236,7 @@ export function importLinear(store: WorkStore, dir: string, replace = false): Im
       approved_by: null,
       approved_at: null,
       claimed_by: null,
+      claimed_at: null,
       lease_expires_at: null,
       parent: nested(row, 'parent', 'identifier'),
       blocks: blocks.get(id) ?? [],

@@ -74,6 +74,7 @@ const VALUE_FLAGS = new Set([
   '--owner',
   '--vault',
   '--steps',
+  '--version',
 ]);
 const SWITCHES = new Set([
   '--accept',
@@ -258,7 +259,9 @@ function issueUsage(): never {
     '  krang-work issue ls [--project <slug>] [--status <status>] [--label x] [--query text] [--all] [--limit <n>]'
   );
   console.error('  krang-work issue show <id>');
-  console.error('  krang-work issue approve <id>                    owner only; allows a claim');
+  console.error(
+    '  krang-work issue approve <id> [--version <n>]    owner only; without --version it shows the issue and approves nothing'
+  );
   console.error('  krang-work issue review <id> --accept|--reject [--note "..."]    owner only');
   console.error(
     '  krang-work issue set <id> [--status s] [--priority p] [--project slug] [--label x] [--remove-label x] [--criterion "..."] [--due YYYY-MM-DD] [--sensitivity s]'
@@ -295,20 +298,33 @@ export function issue(subcommand: string | undefined, rest: string[]): void {
       );
     } else if (subcommand === 'ls') {
       const status = statusFlag(flags);
-      const issues = store.list({
-        project: one(flags, '--project'),
-        status,
-        label: one(flags, '--label'),
-        query: one(flags, '--query'),
-        open_only: status === null && !flags.switches.has('--all'),
-        limit: wholeNumber(flags, '--limit', DEFAULT_LIST_LIMIT),
-      });
+      const issues = store.list(
+        {
+          project: one(flags, '--project'),
+          status,
+          label: one(flags, '--label'),
+          query: one(flags, '--query'),
+          open_only: status === null && !flags.switches.has('--all'),
+          limit: wholeNumber(flags, '--limit', DEFAULT_LIST_LIMIT),
+        },
+        'local'
+      );
       if (flags.switches.has('--json')) console.log(JSON.stringify(issues, null, 2));
       else printRows(issues);
     } else if (subcommand === 'show') {
       show(flags, store.get(need(flags, 'krang-work issue show <id>')));
     } else if (subcommand === 'approve') {
-      show(flags, store.approve(need(flags, 'krang-work issue approve <id>'), actor(flags)));
+      const id = need(flags, 'krang-work issue approve <id> --version <n>');
+      if (one(flags, '--version') === null) {
+        // Nothing is approved on this path. The owner is shown what an
+        // approval would cover and the version to name when giving it.
+        const pending = store.get(id);
+        show(flags, pending);
+        fail(
+          `\nNot approved. Read the title, description and criteria above, then run:\n  krang-work issue approve ${pending.id} --version ${pending.version}`
+        );
+      }
+      show(flags, store.approve(id, actor(flags), wholeNumber(flags, '--version', 0)));
     } else if (subcommand === 'review') {
       const accept = flags.switches.has('--accept');
       if (accept === flags.switches.has('--reject')) fail('Give exactly one of --accept, --reject');

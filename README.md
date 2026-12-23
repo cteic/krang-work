@@ -4,7 +4,7 @@ A hosted issue tracker is built for people clicking in a browser. Most of the re
 
 krang-work is a local issue tracker where every issue, project and passing thought is a Markdown file. I read them in Obsidian. Agents read them with `grep`, or through an MCP server (a small program that gives an agent tools). There is no database, no account and no runtime dependency. It needs Node 22.6 or later and nothing else.
 
-It is a prototype, a few days old, with one user.
+It is a prototype, started in November 2026, with one user.
 
 ## Try it
 
@@ -24,14 +24,17 @@ The tracker has seven MCP tools. An agent can list, read, create, update and cla
 | Rule                                        | How it holds                                                                                      |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Only the owner approves work                | `approve` is a CLI command. The MCP tools have no approval field, and an unknown field is refused |
+| The owner approves what they read           | `approve` shows the issue and takes the version it was read at. An edit since then refuses it     |
 | Only the owner marks work done              | An agent can move an issue to `in_review`, never to `done`                                        |
 | One claimant per issue                      | Every write takes one lock, made by creating a directory, which the filesystem makes atomic       |
-| No review without evidence                  | Moving to `in_review` needs at least one evidence entry from the claimant                         |
+| No review without evidence                  | Moving to `in_review` needs evidence the claimant added during the current claim                  |
 | A rewritten issue loses its approval        | Changing the title, description or criteria clears `approved`                                     |
 | Blocked work waits                          | A claim is refused while an issue it is blocked by is unfinished                                  |
-| A cloud model never reads a sensitive issue | The server returns a stub and refuses to change or claim the issue                                |
+| A cloud model never reads a sensitive issue | The server returns a stub, refuses to change or claim the issue, and never searches its text      |
 
 That last rule needs a sentence of explanation. The server can't tell what model sits behind its client, so whoever starts it says: `--exposure cloud` is the default and hides sensitive issues, `--exposure local` shows everything. New issues are sensitive unless you say otherwise.
+
+A stub carries the id, project, status, whether the issue is approved or claimed, and two timestamps. For a cloud client, `query` and `label` never match a sensitive issue's title, description or labels: a stub that came back for a guess would confirm the guess. Stubs are listed last, in id order, and stay out of the open counts in `project_list`.
 
 ## An issue is a file
 
@@ -73,7 +76,8 @@ krang-work thoughts issue <id> --title "..."  # or: keep <id>, archive <id>
 
 krang-work issue ls
 krang-work issue add "Title" --criterion "..."
-krang-work issue approve WORK-12
+krang-work issue approve WORK-12              # shows the issue and its version, approves nothing
+krang-work issue approve WORK-12 --version 3  # approves that version, or refuses if it has changed
 krang-work issue review WORK-12 --accept
 
 krang-work serve     # read-only page at http://127.0.0.1:4747
@@ -131,7 +135,7 @@ This is not a Discourse Graphs implementation. It borrows one idea from that pro
 
 ## What is tested
 
-- 42 tests, run with Node's own test runner: `npm test`.
+- 49 tests, run with Node's own test runner: `npm test`.
 - Ten processes racing for five issues. Each issue is claimed exactly once.
 - The MCP server as a child process over stdio, and one real MCP client against it.
 - The web page escapes everything it shows. Its Markdown renderer is checked against a list of the only tags it may write.
@@ -143,6 +147,7 @@ Not tested: Windows and any remote transport.
 
 - **Actor names are not authenticated.** The server believes the `actor` string.
 - **The rules bind the CLI and the MCP server, not the files.** An agent with a shell can run `approve`, and an agent with file access can edit an issue directly. Git history shows the edit. The boundary is real for an agent that only has the MCP tools.
+- **A stub is not nothing.** A cloud client learns that a sensitive issue exists, its id, project, status, timestamps and whether it is approved or claimed. Projects have no sensitivity: `project_list` shows every project's name and summary.
 - **Exposure is a declaration.** Start the server with `--exposure local` under a cloud client and it will show that client everything.
 - **Text a cloud model types has already left the machine.** The store stops a sensitive issue being read back. It can't unsend a request.
 - **Files are not encrypted.** They rely on disk encryption and folder permissions.

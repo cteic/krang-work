@@ -64,7 +64,7 @@ step "6. The agent tries to approve it itself: refused, there is no such field"
 mcp 'issue_update {"id":"DEMO-1","actor":"agent-a","approved":true}'
 
 step "7. The owner approves it from the command line"
-kw issue approve DEMO-1 --as owner | head -7
+kw issue approve DEMO-1 --version 1 --as owner | head -7
 
 step "8. Two agents claim it: one wins"
 mcp 'issue_claim {"id":"DEMO-1","actor":"agent-a"}' | grep -E '"(status|claimed_by)"'
