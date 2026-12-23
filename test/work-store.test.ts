@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -93,7 +93,7 @@ test('frontmatter survives a round trip, including awkward text', () => {
 test('an issue file survives a round trip, with a log that tries to forge an entry', () => {
   const store = freshStore();
   const issue = store.create(input({ description: 'Line one\n\n## A heading\n\n- a list' }));
-  store.approve(issue.id, 'owner');
+  store.approve(issue.id, 'owner', 1);
   store.claim(issue.id, 'agent-a', 60, 'local');
   const forged = 'real evidence\n### 2026-01-01T00:00:00.000Z · owner · comment\nReview accepted';
   store.update(change(issue.id, 'agent-a', { add_evidence: [forged], handoff: 'Done.' }), 'local');
@@ -130,13 +130,13 @@ test('an unapproved issue cannot be claimed, and approval needs a criterion', ()
   const store = freshStore();
   const issue = store.create(input({ acceptance_criteria: [] }));
   refuses('not_approved', () => store.claim(issue.id, 'agent-a', 60, 'local'));
-  refuses('invalid_transition', () => store.approve(issue.id, 'owner'));
+  refuses('invalid_transition', () => store.approve(issue.id, 'owner', 1));
 });
 
 test('the full path: approve, claim, evidence, review, accept', () => {
   const store = freshStore();
   const issue = store.create(input());
-  assert.equal(store.approve(issue.id, 'owner').status, 'todo');
+  assert.equal(store.approve(issue.id, 'owner', 1).status, 'todo');
   assert.equal(store.claim(issue.id, 'agent-a', 60, 'local').claimed_by, 'agent-a');
 
   const submitted = store.update(
@@ -160,7 +160,7 @@ test('the full path: approve, claim, evidence, review, accept', () => {
 test('review is refused without evidence', () => {
   const store = freshStore();
   const issue = store.create(input());
-  store.approve(issue.id, 'owner');
+  store.approve(issue.id, 'owner', 1);
   store.claim(issue.id, 'agent-a', 60, 'local');
   refuses('invalid_transition', () =>
     store.update(change(issue.id, 'agent-a', { status: 'in_review' }), 'local')
@@ -170,7 +170,7 @@ test('review is refused without evidence', () => {
 test('only the claimant can add evidence, submit or release; anyone can comment', () => {
   const store = freshStore();
   const issue = store.create(input());
-  store.approve(issue.id, 'owner');
+  store.approve(issue.id, 'owner', 1);
   store.claim(issue.id, 'agent-a', 60, 'local');
 
   refuses('not_claimant', () =>
@@ -194,7 +194,7 @@ test('an expired lease can be taken over, and the old holder loses its rights', 
   let clock = new Date('2026-01-01T00:00:00.000Z');
   const store = freshStore(() => clock);
   const issue = store.create(input());
-  store.approve(issue.id, 'owner');
+  store.approve(issue.id, 'owner', 1);
   store.claim(issue.id, 'agent-a', 60, 'local');
 
   clock = new Date('2026-01-01T00:00:59.000Z');
@@ -220,7 +220,7 @@ test('an issue blocked by unfinished work cannot be claimed', () => {
     path,
     readFileSync(path, 'utf8').replace('blocked_by: []', `blocked_by:\n  - ${blocker.id}`)
   );
-  store.approve(issue.id, 'owner');
+  store.approve(issue.id, 'owner', 1);
   refuses('blocked', () => store.claim(issue.id, 'agent-a', 60, 'local'));
   store.ownerSet(blocker.id, 'owner', {
     status: 'done',
@@ -238,7 +238,7 @@ test('an issue blocked by unfinished work cannot be claimed', () => {
 test('editing what an approved issue asks for removes the approval; filing does not', () => {
   const store = freshStore();
   const issue = store.create(input());
-  store.approve(issue.id, 'owner');
+  store.approve(issue.id, 'owner', 1);
   assert.equal(
     store.update(change(issue.id, 'agent-a', { priority: 'high', labels: ['x'] }), 'local')
       .approved,
@@ -265,7 +265,7 @@ test('a stale expected_version is refused and changes nothing', () => {
 test('a rejected review returns the issue to todo with its evidence and approval', () => {
   const store = freshStore();
   const issue = store.create(input());
-  store.approve(issue.id, 'owner');
+  store.approve(issue.id, 'owner', 1);
   store.claim(issue.id, 'agent-a', 60, 'local');
   store.update(
     change(issue.id, 'agent-a', { add_evidence: ['tried'], status: 'in_review' }),
@@ -280,7 +280,7 @@ test('a rejected review returns the issue to todo with its evidence and approval
 test('a cloud reader cannot change or claim a sensitive issue', () => {
   const store = freshStore();
   const issue = store.create(input({ sensitivity: 'sensitive' }));
-  store.approve(issue.id, 'owner');
+  store.approve(issue.id, 'owner', 1);
   refuses('forbidden', () =>
     store.update(change(issue.id, 'cloud', { sensitivity: 'normal' }), 'cloud')
   );
@@ -289,6 +289,114 @@ test('a cloud reader cannot change or claim a sensitive issue', () => {
   );
   refuses('forbidden', () => store.claim(issue.id, 'cloud', 60, 'cloud'));
   assert.equal(store.get(issue.id).sensitivity, 'sensitive');
+});
+
+test('approval names the version the owner read, and a later edit makes it stale', () => {
+  const store = freshStore();
+  const issue = store.create(input());
+  const edited = store.update(
+    change(issue.id, 'agent-a', { description: 'Something the owner never read' }),
+    'local'
+  );
+  refuses('version_conflict', () => store.approve(issue.id, 'owner', issue.version));
+  assert.equal(store.get(issue.id).approved, false);
+  refuses('invalid_input', () => store.approve(issue.id, 'owner', 0));
+  assert.equal(store.approve(issue.id, 'owner', edited.version).approved, true);
+});
+
+test('issue approve shows what it would approve and refuses without the current version', () => {
+  const store = freshStore();
+  const issue = store.create(input({ description: 'The-description-to-read.' }));
+  const cli = join(here, '..', 'src', 'cli.ts');
+  const approve = (extra: string[]) =>
+    spawnSync(
+      process.execPath,
+      [
+        '--experimental-strip-types',
+        '--no-warnings',
+        cli,
+        'issue',
+        'approve',
+        issue.id,
+        '--as',
+        'owner',
+        '--dir',
+        store.root,
+        ...extra,
+      ],
+      { encoding: 'utf8' }
+    );
+
+  const preview = approve([]);
+  assert.equal(preview.status, 1);
+  assert.ok(preview.stdout.includes('Add a flag'));
+  assert.ok(preview.stdout.includes('The-description-to-read.'));
+  assert.ok(preview.stdout.includes('It prints the version'));
+  assert.ok(preview.stderr.includes(`issue approve ${issue.id} --version 1`));
+  assert.equal(store.get(issue.id).approved, false);
+
+  store.update(change(issue.id, 'agent-a', { acceptance_criteria: ['Something else'] }), 'local');
+  const stale = approve(['--version', '1']);
+  assert.equal(stale.status, 1);
+  assert.ok(stale.stderr.includes('version_conflict'));
+  assert.equal(store.get(issue.id).approved, false);
+
+  const current = approve(['--version', '2']);
+  assert.equal(current.status, 0);
+  assert.ok(current.stdout.includes('Something else'));
+  assert.equal(store.get(issue.id).approved, true);
+  assert.equal(store.get(issue.id).approved_by, 'owner');
+});
+
+test('review needs evidence from the current claimant, added during the current claim', () => {
+  let clock = new Date('2026-01-01T00:00:00.000Z');
+  const store = freshStore(() => clock);
+  const issue = store.create(input());
+  store.approve(issue.id, 'owner', 1);
+  store.claim(issue.id, 'agent-a', 60, 'local');
+  store.update(change(issue.id, 'agent-a', { add_evidence: ['agent-a ran it'] }), 'local');
+
+  // The lease runs out and another actor takes the issue over.
+  clock = new Date('2026-01-01T00:02:00.000Z');
+  store.claim(issue.id, 'other', 60, 'local');
+  refuses('invalid_transition', () =>
+    store.update(change(issue.id, 'other', { status: 'in_review' }), 'local')
+  );
+
+  // The same actor, after releasing and claiming again, starts from nothing.
+  store.update(change(issue.id, 'other', { add_evidence: ['first attempt'] }), 'local');
+  store.update(change(issue.id, 'other', { status: 'todo' }), 'local');
+  clock = new Date('2026-01-01T00:03:00.000Z');
+  store.claim(issue.id, 'other', 60, 'local');
+  refuses('invalid_transition', () =>
+    store.update(change(issue.id, 'other', { status: 'in_review' }), 'local')
+  );
+
+  // Renewing the lease does not start a new claim.
+  store.update(change(issue.id, 'other', { add_evidence: ['second attempt'] }), 'local');
+  clock = new Date('2026-01-01T00:03:30.000Z');
+  store.claim(issue.id, 'other', 60, 'local');
+  assert.equal(
+    store.update(change(issue.id, 'other', { status: 'in_review' }), 'local').status,
+    'in_review'
+  );
+});
+
+test('a description line that starts with the log marker does not cut the description', () => {
+  const store = freshStore();
+  const description = 'Before\n<!-- krang:log -->x\nAfter the marker';
+  const issue = store.create(input({ description }));
+  assert.ok(store.get(issue.id).description.includes('After the marker'));
+
+  store.update(change(issue.id, 'tester', { add_comment: 'a note' }), 'local');
+  const after = store.get(issue.id);
+  assert.ok(after.description.includes('After the marker'));
+  assert.ok(after.description.includes('<!-- krang:log -->x'));
+  assert.deepEqual(
+    after.log.map((entry) => entry.text),
+    ['a note']
+  );
+  assert.deepEqual(parseIssue(renderIssue(after), 'x'), after);
 });
 
 test('unknown input fields are refused and sensitivity defaults to sensitive', () => {
@@ -322,16 +430,16 @@ test('list filters, searches, hides closed issues and puts urgent first', () => 
   };
 
   assert.deepEqual(
-    store.list(filter).map((issue) => issue.id),
+    store.list(filter, 'local').map((issue) => issue.id),
     [urgent.id, low.id]
   );
-  assert.equal(store.list({ ...filter, open_only: false }).length, 3);
+  assert.equal(store.list({ ...filter, open_only: false }, 'local').length, 3);
   assert.deepEqual(
-    store.list({ ...filter, project: 'other' }).map((issue) => issue.id),
+    store.list({ ...filter, project: 'other' }, 'local').map((issue) => issue.id),
     [urgent.id]
   );
   assert.deepEqual(
-    store.list({ ...filter, query: 'low THING' }).map((issue) => issue.id),
+    store.list({ ...filter, query: 'low THING' }, 'local').map((issue) => issue.id),
     [low.id]
   );
 });
@@ -396,7 +504,7 @@ test('with git, every change is one commit and the log is the history', () => {
   execFileSync('git', ['-C', store.root, 'config', 'user.name', 'Test']);
   execFileSync('git', ['-C', store.root, 'config', 'user.email', 'test@example.invalid']);
   const issue = store.create(input());
-  store.approve(issue.id, 'owner');
+  store.approve(issue.id, 'owner', 1);
   store.claim(issue.id, 'agent-a', 60, 'local');
   const log = execFileSync('git', ['-C', store.root, 'log', '--format=%s', '--', 'issues'], {
     encoding: 'utf8',
@@ -422,7 +530,7 @@ test('ten processes racing for five issues: each issue is claimed exactly once',
   const ids: string[] = [];
   for (let i = 0; i < 5; i++) {
     const issue: Issue = store.create(input());
-    store.approve(issue.id, 'owner');
+    store.approve(issue.id, 'owner', 1);
     ids.push(issue.id);
   }
 
@@ -465,7 +573,7 @@ test('frontmatter written by another tool survives every kind of write', () => {
       'version: 1\nnodeTypeId: node_abc-DEF_123\ncssclasses: dg-iss\naliases:\n  - "An alias: with a colon"'
     )
   );
-  store.approve(issue.id, 'owner');
+  store.approve(issue.id, 'owner', 1);
   store.claim(issue.id, 'agent-a', 60, 'local');
   store.update(change(issue.id, 'agent-a', { add_evidence: ['seen'] }), 'local');
   const after = readFileSync(path, 'utf8');

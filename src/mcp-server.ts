@@ -96,7 +96,7 @@ function tool(
 export const TOOLS: ToolDefinition[] = [
   tool(
     'issue_list',
-    'List issues, most urgent first. Closed issues are left out unless include_closed is true or status names one. Returns a summary per issue; use issue_get for the full text. Sensitive issues may come back as stubs with redacted: true.',
+    'List issues, most urgent first. Closed issues are left out unless include_closed is true or status names one. Returns a summary per issue; use issue_get for the full text. Sensitive issues may come back as stubs with redacted: true. Stubs come last, in id order, and match on id, project and status only: query and label never look inside one.',
     [],
     {
       project: PROJECT,
@@ -192,7 +192,7 @@ export const TOOLS: ToolDefinition[] = [
   ),
   tool(
     'project_list',
-    'List projects with their status, summary and a count of open issues.',
+    'List projects with their status, summary and a count of open issues. Sensitive issues are left out of the count unless the server runs with local exposure.',
     [],
     {}
   ),
@@ -268,7 +268,9 @@ export function callTool(
       return ok({ issue: redact(store.create(parseCreateInput(args)), exposure) });
     }
     if (name === 'issue_list') {
-      const issues = store.list(parseListFilter(args)).map((issue) => summary(issue, exposure));
+      const issues = store
+        .list(parseListFilter(args), exposure)
+        .map((issue) => summary(issue, exposure));
       return ok({ issues, count: issues.length });
     }
     if (name === 'issue_get') {
@@ -286,7 +288,8 @@ export function callTool(
       parseEmpty(args);
       const open = store
         .all()
-        .filter((issue) => issue.status !== 'done' && issue.status !== 'cancelled');
+        .filter((issue) => issue.status !== 'done' && issue.status !== 'cancelled')
+        .filter((issue) => exposure === 'local' || issue.sensitivity === 'normal');
       const projects = store.projects().map((project) => ({
         slug: project.slug,
         name: project.name,

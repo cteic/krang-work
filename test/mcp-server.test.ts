@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -145,7 +145,7 @@ test('there is no way to approve or finish an issue through the server', () => {
 test('the workflow through the server once the owner has approved', () => {
   const store = freshStore();
   const id = issueId(call(store, 'local', 'issue_create', NORMAL));
-  store.approve(id, 'owner');
+  store.approve(id, 'owner', 1);
 
   assert.equal(call(store, 'local', 'issue_claim', { id, actor: 'agent-a' }).isError, false);
   assert.equal(
@@ -228,7 +228,7 @@ test('cloud exposure: a sensitive issue never leaves as more than a stub', () =>
     actor: 'agent-a',
   });
   const id = issueId(created);
-  store.approve(id, 'owner');
+  store.approve(id, 'owner', 1);
   store.claim(id, 'local-agent', 60, 'local');
   store.update(
     {
@@ -264,6 +264,8 @@ test('cloud exposure: a sensitive issue never leaves as more than a stub', () =>
     assert.equal(JSON.stringify([...response.body]).includes(secret), false);
   }
   assert.equal(recordField(responses[1].body, 'issue')?.get('redacted'), true);
+  assert.equal(responses[2].body.get('count'), 1, 'an unfiltered list still shows the stub');
+  assert.equal(responses[3].body.get('count'), 0, 'a query on the secret finds nothing');
   assert.equal(errorCode(responses[4]), 'forbidden');
   assert.equal(errorCode(responses[5]), 'forbidden');
   assert.equal(errorCode(responses[6]), 'forbidden');
@@ -271,6 +273,98 @@ test('cloud exposure: a sensitive issue never leaves as more than a stub', () =>
 
   // The same issue through a local connection is whole.
   assert.ok(call(store, 'local', 'issue_get', { id }).text.includes(secret));
+});
+
+function listedIds(called: Called): string[] {
+  const issues = called.body.get('issues');
+  if (!Array.isArray(issues)) return [];
+  return issues.map((item) => {
+    const record = asRecord(item);
+    return record === null ? '' : (stringField(record, 'id') ?? '');
+  });
+}
+
+test('cloud exposure: query and label filters never look inside a sensitive issue', () => {
+  const store = freshStore();
+  const hidden = store.create({
+    title: 'Renew the-private-title',
+    description: 'Goal with the-private-goal',
+    project: 'household',
+    priority: 'none',
+    labels: ['private-label'],
+    acceptance_criteria: [],
+    sensitivity: 'sensitive',
+    actor: 'owner',
+  });
+  const open = issueId(call(store, 'local', 'issue_create', { ...NORMAL, labels: ['shared'] }));
+
+  // Each of these matches only text a cloud reader may not see. A stub in the
+  // reply would confirm the guess, so the reply must be empty.
+  for (const query of ['the-private-title', 'the-priv', 'the-private-goal', 'Renew', 'r']) {
+    const found = call(store, 'cloud', 'issue_list', { query });
+    assert.equal(found.body.get('count'), 0, `query "${query}" returned ${found.text}`);
+  }
+  assert.equal(call(store, 'cloud', 'issue_list', { label: 'private-label' }).body.get('count'), 0);
+  assert.deepEqual(listedIds(call(store, 'cloud', 'issue_list', { label: 'shared' })), [open]);
+
+  // Id, project and status are on the stub already, so they still match.
+  assert.deepEqual(listedIds(call(store, 'cloud', 'issue_list', { query: hidden.id })), [
+    hidden.id,
+  ]);
+  assert.deepEqual(listedIds(call(store, 'cloud', 'issue_list', { project: 'household' })), [
+    hidden.id,
+  ]);
+  assert.deepEqual(listedIds(call(store, 'cloud', 'issue_list', { status: 'backlog' })), [
+    open,
+    hidden.id,
+  ]);
+
+  // A local reader searches everything.
+  assert.deepEqual(listedIds(call(store, 'local', 'issue_list', { query: 'the-priv' })), [
+    hidden.id,
+  ]);
+  assert.deepEqual(listedIds(call(store, 'local', 'issue_list', { label: 'private-label' })), [
+    hidden.id,
+  ]);
+});
+
+test('cloud exposure: stubs sort by id and stay out of the project counts', () => {
+  const store = freshStore();
+  store.writeProject({
+    slug: 'demo',
+    id: null,
+    name: 'Demo',
+    status: 'in_progress',
+    summary: 'A demo project',
+    lead: null,
+    target: null,
+    milestones: [],
+    created: '',
+    updated: '',
+    body: '',
+  });
+  const sensitive = { ...NORMAL, sensitivity: 'sensitive' };
+  const low = issueId(call(store, 'local', 'issue_create', { ...sensitive, priority: 'low' }));
+  const urgent = issueId(
+    call(store, 'local', 'issue_create', { ...sensitive, priority: 'urgent' })
+  );
+  const normal = issueId(call(store, 'local', 'issue_create', { ...NORMAL, priority: 'low' }));
+
+  assert.deepEqual(listedIds(call(store, 'cloud', 'issue_list', {})), [normal, low, urgent]);
+  assert.deepEqual(listedIds(call(store, 'local', 'issue_list', {})), [urgent, low, normal]);
+
+  assert.ok(call(store, 'cloud', 'project_list', {}).text.includes('"open_issues": 1'));
+  assert.ok(call(store, 'local', 'project_list', {}).text.includes('"open_issues": 3'));
+});
+
+test('the server reports the version in package.json', () => {
+  const manifest = asRecord(JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')));
+  const reply = send(freshStore(), 'cloud', 'initialize', { protocolVersion: '2025-06-18' });
+  const info = recordField(reply, 'result')?.get('serverInfo');
+  const server = asRecord(info);
+  assert.notEqual(manifest, null);
+  assert.notEqual(server, null);
+  assert.equal(server?.get('version'), manifest?.get('version'));
 });
 
 // The real thing: the CLI entry point as a child process, spoken to over its
@@ -345,7 +439,7 @@ test('a local agent works through the server and is bound by its rules', async (
     sensitivity: 'sensitive',
     actor: 'owner',
   });
-  store.approve(issue.id, 'owner');
+  store.approve(issue.id, 'owner', 1);
 
   const cli = join(here, '..', 'src', 'cli.ts');
   const client = new McpClient(process.execPath, [
